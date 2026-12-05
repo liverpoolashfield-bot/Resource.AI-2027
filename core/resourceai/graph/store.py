@@ -31,6 +31,8 @@ class GraphStore(Protocol):
     ) -> list[str] | None: ...
     def search(self, query: str, limit: int = 10) -> list[Entity]: ...
     def changes(self, since: int = 0) -> list[ChangeEvent]: ...
+    def close_fact(self, fact_id: str, at: datetime | None = None) -> None: ...
+    def delete_entity(self, entity_id: str) -> None: ...
 
 
 def _active(f: Fact, t: datetime | None) -> bool:
@@ -136,6 +138,16 @@ class InMemoryGraphStore:
     def changes(self, since: int = 0) -> list[ChangeEvent]:
         return [c for c in self._feed if c.seq > since]
 
+    def close_fact(self, fact_id: str, at: datetime | None = None) -> None:
+        for f in self._facts:
+            if f.id == fact_id and f.valid_to is None:
+                f.valid_to = max(at or now(), f.valid_from)
+                self._emit("fact_closed", f.id)
+
+    def delete_entity(self, entity_id: str) -> None:
+        if self._entities.pop(entity_id, None) is not None:
+            self._emit("entity_deleted", entity_id)
+
 
 class UtopiaGraphStore:
     """Adapter over the Utopia REST API (assumed paths; see docs). Inject `client` in tests."""
@@ -224,3 +236,12 @@ class UtopiaGraphStore:
 
     def changes(self, since: int = 0) -> list[ChangeEvent]:
         return [ChangeEvent(**c) for c in self._get("changes", since=since)]
+
+    def close_fact(self, fact_id: str, at: datetime | None = None) -> None:
+        r = self._c.post(self._p(f"facts/{fact_id}/close"), json={"at": (at or now()).isoformat()})
+        r.raise_for_status()
+
+    def delete_entity(self, entity_id: str) -> None:
+        r = self._c.delete(self._p(f"entities/{entity_id}"))
+        if r.status_code != 404:
+            r.raise_for_status()
