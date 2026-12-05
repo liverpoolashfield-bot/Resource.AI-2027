@@ -1,0 +1,11 @@
+# Cloud overlay: managed model endpoints in an approved region, via an edge model gateway.
+# Set EDGE_GATEWAY_URL to the regional gateway that fronts GPT, Claude, Gemini or DeepSeek.
+services:
+  open-webui:
+    environment:
+      OPENAI_API_BASE_URL: ${EDGE_GATEWAY_URL:?set EDGE_GATEWAY_URL}
+      OPENAI_API_KEY: ${EDGE_GATEWAY_KEY:-}
+  resourceai-core:
+    environment:
+      RESOURCEAI_DATA_REGION: ${DATA_REGION:-eu}
+      RESOURCEAI_MODEL_REGION: ${MODEL_REGION:-eu}

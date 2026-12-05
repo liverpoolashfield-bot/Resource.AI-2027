@@ -1,0 +1,11 @@
+# Progress log
+
+## 2026-12-05
+
+- Scaffolded the core package, enterprise ontology, graph port with in-memory and Utopia adapters,
+  hybrid search, Graph RAG, hierarchical memory, connectors and extraction.
+- Added the recursive learning engine, agents and LLM providers, governance modules and the
+  zero-trust middleware.
+- Added the REST API with RBAC/ABAC and audit, the MCP server (8 tools), Open WebUI tool and
+  filter, Docker Compose, Helm skeleton, hybrid overlays and docs.
+- Verified Utopia's real REST prefix and MCP endpoint against upstream and corrected the adapter.

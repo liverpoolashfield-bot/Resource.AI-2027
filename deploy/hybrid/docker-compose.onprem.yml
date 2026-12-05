@@ -1,0 +1,12 @@
+# On-prem overlay: all data and models stay in the local region.
+# docker compose -f docker-compose.yml -f hybrid/docker-compose.onprem.yml --profile ollama up -d
+services:
+  open-webui:
+    environment:
+      OPENAI_API_BASE_URL: ""
+      OPENAI_API_KEY: ""
+      OLLAMA_BASE_URL: http://ollama:11434
+  resourceai-core:
+    environment:
+      RESOURCEAI_DATA_REGION: onprem
+      RESOURCEAI_MODEL_REGION: onprem

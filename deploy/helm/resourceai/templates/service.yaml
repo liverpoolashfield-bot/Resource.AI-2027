@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-core
+spec:
+  selector:
+    app: {{ .Release.Name }}-core
+  ports:
+    - {name: api, port: {{ .Values.service.apiPort }}, targetPort: {{ .Values.service.apiPort }}}
+    - {name: mcp, port: {{ .Values.service.mcpPort }}, targetPort: {{ .Values.service.mcpPort }}}

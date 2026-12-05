@@ -1,0 +1,10 @@
+{$PUBLIC_HOSTNAME:localhost} {
+	encode gzip
+	handle /core/* {
+		uri strip_prefix /core
+		reverse_proxy resourceai-core:8000
+	}
+	handle {
+		reverse_proxy open-webui:8080
+	}
+}

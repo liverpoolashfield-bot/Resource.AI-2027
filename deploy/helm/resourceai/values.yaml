@@ -1,0 +1,20 @@
+image:
+  repository: resourceai-core
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+replicaCount: 1
+region: eu
+utopia:
+  url: http://utopia:1516
+  kb: default
+# Name of an existing Secret with keys: jwtSecret, serviceSecret, mcpToken, utopiaToken
+existingSecret: resourceai-secrets
+service:
+  apiPort: 8000
+  mcpPort: 8765
+ingress:
+  enabled: false
+  className: ""
+  host: resourceai.example.com
+  tlsSecret: ""
+resources: {}

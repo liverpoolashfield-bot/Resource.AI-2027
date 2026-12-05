@@ -154,4 +154,4 @@ def test_utopia_adapter_fake_client():
     assert u.search("a")[0].id == "e1"
     assert u.add_fact("e1", "p", "v").id == "f1"
     assert u.facts("e1") == [] and u.neighbors("e1") == [] and u.changes() == []
-    assert ("PUT", "/api/kb/kb/entities/e1") in seen
+    assert ("PUT", "/api/v1/kbs/kb/entities/e1") in seen

@@ -150,7 +150,11 @@ class InMemoryGraphStore:
 
 
 class UtopiaGraphStore:
-    """Adapter over the Utopia REST API (assumed paths; see docs). Inject `client` in tests."""
+    """Adapter over the Utopia REST API. Inject `client` in tests.
+
+    The prefix /api/v1/kbs/{kb} is verified upstream. Entity and fact write paths are assumed
+    (see docs/utopia-assumption.md).
+    """
 
     def __init__(
         self,
@@ -166,7 +170,7 @@ class UtopiaGraphStore:
         self._c = client or httpx.Client(base_url=base_url, headers=headers, timeout=30)
 
     def _p(self, suffix: str) -> str:
-        return f"/api/kb/{self.kb}/{suffix}"
+        return f"/api/v1/kbs/{self.kb}/{suffix}"
 
     def _get(self, suffix: str, **params):
         r = self._c.get(self._p(suffix), params={k: v for k, v in params.items() if v is not None})

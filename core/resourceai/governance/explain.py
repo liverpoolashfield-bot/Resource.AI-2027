@@ -18,8 +18,10 @@ class Explanation:
 
 
 class Explainer:
-    def __init__(self, store: GraphStore, policy: PolicyEngine) -> None:
-        self.store, self.policy = store, policy
+    def __init__(self, store: GraphStore, policy: PolicyEngine,
+                 resource_type: str | None = None) -> None:
+        """`resource_type` overrides the policy resource type (default: the entity's type)."""
+        self.store, self.policy, self.resource_type = store, policy, resource_type
 
     def explain(self, answer: str, subject: Subject, evidence_ids: list[str],
                 path_between: tuple[str, str] | None = None) -> Explanation:
@@ -28,7 +30,7 @@ class Explainer:
             ent = self.store.get_entity(eid)
             if ent is None:
                 continue
-            res = Resource(ent.type, ent.properties.get("access", {}))
+            res = Resource(self.resource_type or ent.type, ent.properties.get("access", {}))
             d = self.policy.decide(subject, res, "read")
             ex.policy_decisions.append(
                 {"entity": eid, "allowed": d.allowed, "reason": d.reason})

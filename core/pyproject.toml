@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "resourceai"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["fastapi", "pydantic>=2", "pyyaml", "httpx", "mcp", "pyjwt[crypto]"]
+dependencies = ["fastapi", "pydantic>=2", "pyyaml", "httpx", "mcp>=1.9,<2", "pyjwt[crypto]", "uvicorn"]
 
 [project.optional-dependencies]
 dev = ["pytest", "pytest-asyncio", "ruff"]

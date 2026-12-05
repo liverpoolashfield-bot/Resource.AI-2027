@@ -1,0 +1,112 @@
+# Resource.AI platform: Open WebUI + Utopia + Resource.AI core.
+# Usage: cp .env.example .env && docker compose --env-file .env up -d
+# Optional profiles: ollama (local models), tls (Caddy reverse proxy with automatic TLS).
+name: resourceai
+
+services:
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    environment:
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?set WEBUI_SECRET_KEY}
+      OPENAI_API_BASE_URL: ${OPENAI_API_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+    volumes:
+      - openwebui-data:/app/backend/data
+    ports:
+      - "127.0.0.1:3000:8080"
+    depends_on:
+      - resourceai-core
+    restart: unless-stopped
+
+  utopia:
+    image: ${UTOPIA_IMAGE:-ghcr.io/deeplethe/utopia:0.1.0-rc9}
+    environment:
+      UTOPIA_DATABASE_URL: postgres://utopia:${UTOPIA_DB_PASSWORD:?set UTOPIA_DB_PASSWORD}@utopia-db:5432/utopia
+      UTOPIA_BIND_ADDR: 0.0.0.0:1516
+      UTOPIA_WEB_DIST: /app/web-dist
+      UTOPIA_DATA_DIR: /app/data
+    volumes:
+      - utopia-data:/app/data
+    ports:
+      - "127.0.0.1:1516:1516"
+    depends_on:
+      utopia-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  utopia-db:
+    image: pgvector/pgvector:pg16
+    shm_size: 1g
+    environment:
+      POSTGRES_USER: utopia
+      POSTGRES_PASSWORD: ${UTOPIA_DB_PASSWORD:?set UTOPIA_DB_PASSWORD}
+      POSTGRES_DB: utopia
+    volumes:
+      - utopia-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U utopia -d utopia"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  resourceai-core:
+    build: ../core
+    environment: &core-env
+      RESOURCEAI_STORE: ${RESOURCEAI_STORE:-utopia}
+      RESOURCEAI_JWT_SECRET: ${RESOURCEAI_JWT_SECRET:?set RESOURCEAI_JWT_SECRET}
+      RESOURCEAI_JWT_ISSUER: ${RESOURCEAI_JWT_ISSUER:-resourceai}
+      RESOURCEAI_JWT_AUDIENCE: ${RESOURCEAI_JWT_AUDIENCE:-resourceai-core}
+      RESOURCEAI_SERVICE_SECRET: ${RESOURCEAI_SERVICE_SECRET:-}
+      UTOPIA_URL: http://utopia:1516
+      UTOPIA_TOKEN: ${UTOPIA_TOKEN:-}
+      UTOPIA_KB: ${UTOPIA_KB:-default}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      - utopia
+    restart: unless-stopped
+
+  resourceai-mcp:
+    build: ../core
+    command: ["python", "-m", "resourceai.mcp.server", "--transport", "streamable-http"]
+    environment:
+      <<: *core-env
+      RESOURCEAI_MCP_HOST: 0.0.0.0
+      RESOURCEAI_MCP_PORT: "8765"
+      RESOURCEAI_MCP_TOKEN: ${RESOURCEAI_MCP_TOKEN:?set RESOURCEAI_MCP_TOKEN}
+    ports:
+      - "127.0.0.1:8765:8765"
+    depends_on:
+      - utopia
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2
+    profiles: ["tls"]
+    environment:
+      PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - open-webui
+    restart: unless-stopped
+
+volumes:
+  openwebui-data:
+  utopia-data:
+  utopia-db-data:
+  ollama-data:
+  caddy-data:

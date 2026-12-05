@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-core
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-core
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-core
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: api
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.service.apiPort }}
+          env:
+            - {name: RESOURCEAI_STORE, value: utopia}
+            - {name: RESOURCEAI_DATA_REGION, value: {{ .Values.region | quote }}}
+            - {name: UTOPIA_URL, value: {{ .Values.utopia.url | quote }}}
+            - {name: UTOPIA_KB, value: {{ .Values.utopia.kb | quote }}}
+            - name: RESOURCEAI_JWT_SECRET
+              valueFrom: {secretKeyRef: {name: {{ .Values.existingSecret }}, key: jwtSecret}}
+            - name: RESOURCEAI_SERVICE_SECRET
+              valueFrom: {secretKeyRef: {name: {{ .Values.existingSecret }}, key: serviceSecret}}
+            - name: UTOPIA_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ .Values.existingSecret }}, key: utopiaToken}}
+          readinessProbe:
+            httpGet: {path: /health, port: {{ .Values.service.apiPort }}}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+        - name: mcp
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command: ["python", "-m", "resourceai.mcp.server", "--transport", "streamable-http"]
+          ports:
+            - containerPort: {{ .Values.service.mcpPort }}
+          env:
+            - {name: RESOURCEAI_MCP_HOST, value: "0.0.0.0"}
+            - {name: RESOURCEAI_STORE, value: utopia}
+            - {name: UTOPIA_URL, value: {{ .Values.utopia.url | quote }}}
+            - {name: UTOPIA_KB, value: {{ .Values.utopia.kb | quote }}}
+            - name: RESOURCEAI_MCP_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ .Values.existingSecret }}, key: mcpToken}}
+            - name: UTOPIA_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ .Values.existingSecret }}, key: utopiaToken}}

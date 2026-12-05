@@ -1,0 +1,6 @@
+apiVersion: v2
+name: resourceai
+description: Resource.AI core (API and MCP server). Open WebUI and Utopia are deployed separately.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

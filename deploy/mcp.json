@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "resourceai": {
+      "kind": "knowledge",
+      "url": "http://resourceai-mcp:8765/mcp",
+      "headers": {"Authorization": "Bearer ${RESOURCEAI_MCP_TOKEN}"},
+      "description": "Resource.AI knowledge graph, Graph RAG and learning tools"
+    },
+    "utopia": {
+      "kind": "knowledge",
+      "url": "http://utopia:1516/api/v1/kbs/${UTOPIA_KB}/mcp",
+      "headers": {"Authorization": "Bearer ${UTOPIA_TOKEN}"},
+      "description": "Utopia per-knowledge-base MCP endpoint (POST JSON-RPC, personal access token)"
+    },
+    "erp": {"kind": "erp", "enabled": false, "description": "ERP MCP server (set url and enable)"},
+    "crm": {"kind": "crm", "enabled": false, "description": "CRM MCP server (set url and enable)"},
+    "email": {"kind": "email", "enabled": false, "description": "Email MCP server"},
+    "project-management": {"kind": "pm", "enabled": false, "description": "Project management MCP server"},
+    "bim": {"kind": "bim", "enabled": false, "description": "BIM/IFC MCP server"},
+    "iot": {"kind": "iot", "enabled": false, "description": "IoT sensor MCP server"}
+  }
+}
