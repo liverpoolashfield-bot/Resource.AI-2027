@@ -1,0 +1,36 @@
+version: 1
+pack: manufacturing
+namespace: https://resource.ai/ontology/manufacturing/
+entity_types:
+  Parts:
+    description: Components and sub-assemblies
+    properties:
+      sku: {datatype: string, required: true}
+      unit_cost: {datatype: number}
+  Products:
+    description: Finished goods
+    properties:
+      sku: {datatype: string, required: true}
+  ProductionLines:
+    description: Lines or cells that produce goods
+    parent: Equipment
+    properties:
+      capacity_per_hour: {datatype: number}
+  WorkOrders:
+    description: Instructions to produce a quantity of a product
+    parent: Tasks
+    properties:
+      quantity: {datatype: number, required: true}
+      due: {datatype: date}
+  QualityChecks:
+    description: Inline or end-of-line quality checks
+    parent: Documents
+    properties:
+      passed: {datatype: boolean}
+relation_types:
+  ComposedOf: {domain: [Products, Parts], range: [Parts], cardinality: many}
+  ProducedOn: {domain: [Products, WorkOrders], range: [ProductionLines], cardinality: one}
+  SuppliesPart: {domain: [Suppliers], range: [Parts]}
+knowledge_domains:
+  - lean manufacturing
+  - supply chain

@@ -1,0 +1,37 @@
+version: 1
+pack: construction
+namespace: https://resource.ai/ontology/construction/
+entity_types:
+  Subcontractors:
+    description: Trade contractors engaged by a main contractor
+    parent: Contractors
+    properties:
+      trade: {datatype: string, required: true}
+  Inspections:
+    description: Quality or safety inspections on site
+    parent: Documents
+    properties:
+      result: {datatype: string, enum: [pass, fail, conditional]}
+      inspected_on: {datatype: date}
+  Permits:
+    description: Statutory permits and consents
+    parent: Documents
+    properties:
+      expires_on: {datatype: date}
+  Variations:
+    description: Contract variations and change orders
+    parent: Decisions
+    properties:
+      cost_impact: {datatype: number}
+  Drawings:
+    description: Design and as-built drawings
+    parent: Documents
+    properties:
+      revision: {datatype: string}
+relation_types:
+  Inspects: {domain: [People, Teams, Contractors], range: [Assets, Equipment, Locations, Projects], cardinality: many}
+  Authorizes: {domain: [Permits], range: [Projects, Tasks, Locations]}
+  Varies: {domain: [Variations], range: [Contracts], cardinality: one}
+knowledge_domains:
+  - site logistics
+  - building information modelling

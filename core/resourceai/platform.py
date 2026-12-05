@@ -26,7 +26,8 @@ from .graph.search import HybridSearch
 from .graph.store import GraphStore, InMemoryGraphStore, UtopiaGraphStore
 from .learning.engine import LearningEngine, Outcome
 from .memory.hierarchy import HierarchicalMemory
-from .ontology.registry import Ontology
+from .ontology.platform import PackRegistry, induce, validate_graph
+from .ontology.registry import Ontology, VersionRecord
 from .rag.graph_rag import GraphRAG
 
 ALL_READ = {"ontology", "entities", "facts", "search", "graphrag", "explain", "lineage",
@@ -45,7 +46,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, dict[str, set[str]]] = {
                 "graphrag": {"read", "write"}, "explain": {"read", "write"},
                 "proposals": {"read", "write", "approve"}, "facts": {"read", "write"},
                 "entities": {"read", "write"}, "learning": {"read", "write"},
-                "audit": {"read"}, "compliance": {"read"}},
+                "ontology": {"read", "write"}, "audit": {"read"}, "compliance": {"read"}},
     # Signed service-to-service calls (HMAC): read-only plus the query-style POST routes.
     "service": {**{t: {"read"} for t in ALL_READ},
                 "graphrag": {"read", "write"}, "explain": {"read", "write"}},
@@ -76,6 +77,7 @@ class Platform:
     rag: GraphRAG
     learning: LearningEngine
     models_in_use: list[str] = field(default_factory=list)
+    ontology_packs: PackRegistry = field(default_factory=PackRegistry)
 
     @classmethod
     def create(cls, store: GraphStore | None = None,
@@ -139,6 +141,43 @@ class Platform:
                     continue
             out.append(f)
         return out
+
+    def _visible_to(self, subject: Subject | None):
+        return None if subject is None else (lambda e: self.can_see(subject, e))
+
+    def validate_ontology(self, subject: Subject | None = None) -> dict:
+        v = validate_graph(self.store, self.ontology, self._visible_to(subject))
+        return {"valid": not v, "violations": v}
+
+    def induce_ontology(self, subject: Subject | None = None) -> dict:
+        return induce(self.store, self._visible_to(subject)).to_dict()
+
+    def describe_ontology(self) -> dict:
+        o = self.ontology
+        return {
+            "version": o.version, "pack": o.pack, "namespace": o.namespace,
+            "entity_types": {t.name: {"parent": t.parent, "description": t.description,
+                                      "properties": sorted(o.all_properties(t.name))}
+                             for t in o.entity_types.values() if not t.deprecated},
+            "relation_types": {r.name: {"domain": r.domain, "range": r.range,
+                                        "cardinality": r.cardinality, "inverse": r.inverse}
+                               for r in o.relation_types.values() if not r.deprecated},
+            "knowledge_domains": o.knowledge_domains,
+            "available_packs": self.ontology_packs.names(),
+        }
+
+    def apply_ontology(self, new: Ontology) -> int:
+        """Replace the live ontology in place so services holding a reference see it."""
+        old = self.ontology
+        version = old.version + 1
+        history = [*old.history]
+        old.entity_types, old.relation_types = new.entity_types, new.relation_types
+        old.knowledge_domains, old.namespace, old.pack = (new.knowledge_domains, new.namespace,
+                                                          new.pack)
+        old.version = version
+        old.history = history
+        old.history.append(VersionRecord(version, "compose", new.pack, "ontology"))
+        return version
 
     def find_path(self, src: str, dst: str, as_of: datetime | None = None,
                   subject: Subject | None = None) -> list[str] | None:

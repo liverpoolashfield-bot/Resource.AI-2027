@@ -1,0 +1,33 @@
+version: 1
+pack: financial_services
+namespace: https://resource.ai/ontology/financial-services/
+entity_types:
+  Accounts:
+    description: Customer or internal ledger accounts
+    properties:
+      currency: {datatype: string, required: true}
+      balance: {datatype: number}
+  Transactions:
+    description: Postings against accounts
+    properties:
+      amount: {datatype: number, required: true}
+      booked_on: {datatype: date}
+  Counterparties:
+    description: Institutions or persons on the other side of a transaction
+    parent: Customers
+  Instruments:
+    description: Securities, loans and other financial instruments
+    properties:
+      isin: {datatype: string}
+  ControlsTests:
+    description: Tests of regulatory or internal controls
+    parent: Processes
+    properties:
+      outcome: {datatype: string, enum: [effective, deficient, not_tested]}
+relation_types:
+  Holds: {domain: [Customers, Counterparties], range: [Accounts, Instruments]}
+  PostedTo: {domain: [Transactions], range: [Accounts], cardinality: one}
+  Tests: {domain: [ControlsTests], range: [Processes, Contracts]}
+knowledge_domains:
+  - regulatory compliance
+  - anti money laundering
