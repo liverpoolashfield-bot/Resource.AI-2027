@@ -102,12 +102,17 @@ def create_app(platform: Platform | None = None, verifier: TokenVerifier | None 
                                for r in o.relation_types.values() if not r.deprecated},
             "knowledge_domains": o.knowledge_domains,
             "history": [vars(h) for h in o.history],
+            "snapshots": p.ontology_snapshots(),
         }
 
     def _spec(spec: str | None) -> Ontology:
-        """'current' (or empty) is the live ontology; otherwise comma separated pack names."""
+        """'current' (or empty) is the live ontology; a snapshot label (v3, induced-1);
+        otherwise comma separated pack names."""
         if not spec or spec == "current":
             return p.ontology
+        snap = p.snapshot_ontology(spec.strip())
+        if snap is not None:
+            return snap
         try:
             return p.ontology_packs.compose_names([n.strip() for n in spec.split(",")])
         except OntologyError as e:

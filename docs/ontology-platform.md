@@ -67,3 +67,9 @@ single authz audit event, not one per entity.
   O(n^2) per iteration and suits up to a few hundred nodes.
 - Relation edges are taken from currently valid facts (no `as_of` yet).
 - Entities are ordered by id before `limit` is applied, so the subset is stable but not ranked.
+
+## Versions and persistence
+
+Each applied or governed ontology change is snapshotted as `v<N>`, and each induction as
+`induced-<N>`. Pass these labels to `/ontology/diff` (`a`, `b`) or `/ontology/export?packs=`.
+Set `RESOURCEAI_STATE_DB=/path/state.db` to keep them, with audit and proposals, across restarts.

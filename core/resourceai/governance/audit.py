@@ -29,8 +29,12 @@ class AuditEvent(BaseModel):
 
 
 class AuditLog:
-    def __init__(self) -> None:
-        self._events: list[AuditEvent] = []
+    def __init__(self, store=None) -> None:
+        """`store` is an optional StatePort; events are written through and reloaded as-is
+        (no validation on load, so tampering shows up in `verify`)."""
+        self._store = store
+        self._events: list[AuditEvent] = (
+            [AuditEvent.model_validate(r) for r in store.load_audit()] if store else [])
 
     @property
     def events(self) -> list[AuditEvent]:
@@ -44,6 +48,8 @@ class AuditLog:
         )
         ev.hash = ev.compute_hash()
         self._events.append(ev)
+        if self._store:
+            self._store.save_audit(ev.seq, ev.model_dump(mode="json"))
         return ev
 
     def first_invalid(self) -> int | None:

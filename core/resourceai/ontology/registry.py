@@ -96,6 +96,38 @@ class Ontology:
             onto.validate()
         return onto
 
+    def to_state(self) -> dict:
+        """Full JSON-safe snapshot (including deprecated terms and history) for persistence.
+        `from_dict(state, validate=False)` plus `history` restores it."""
+        return {
+            "version": self.version, "namespace": self.namespace, "pack": self.pack,
+            "knowledge_domains": list(self.knowledge_domains),
+            "entity_types": {
+                n: {"description": t.description, "deprecated": t.deprecated,
+                    "parent": t.parent,
+                    "properties": {pn: {"datatype": pr.datatype, "required": pr.required,
+                                        "enum": pr.enum} for pn, pr in t.properties.items()}}
+                for n, t in self.entity_types.items()},
+            "relation_types": {
+                n: {"domain": list(r.domain), "range": list(r.range),
+                    "deprecated": r.deprecated, "cardinality": r.cardinality,
+                    "inverse": r.inverse}
+                for n, r in self.relation_types.items()},
+            "history": [vars(h) for h in self.history],
+        }
+
+    @classmethod
+    def from_state(cls, state: dict) -> Ontology:
+        onto = cls.from_dict(state, validate=False)
+        onto.history = [VersionRecord(**h) for h in state.get("history", [])]
+        return onto
+
+    def restore(self, other: Ontology) -> None:
+        """Replace this ontology's content in place (services hold a reference to it)."""
+        self.entity_types, self.relation_types = other.entity_types, other.relation_types
+        self.knowledge_domains, self.namespace = other.knowledge_domains, other.namespace
+        self.pack, self.version, self.history = other.pack, other.version, other.history
+
     @classmethod
     def load(cls, path: str | Path = DEFAULT_PATH) -> Ontology:
         with open(path, encoding="utf-8") as fh:

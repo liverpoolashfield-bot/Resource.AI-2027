@@ -31,6 +31,8 @@ from .ontology.platform import PackRegistry, induce, validate_graph
 from .ontology.registry import Ontology, VersionRecord
 from .ontology.semantic_layer import build_semantic_model
 from .rag.graph_rag import GraphRAG
+from .storage import StatePort
+from .storage.sqlite import SqliteState
 
 ALL_READ = {"ontology", "entities", "facts", "search", "graphrag", "explain", "lineage",
             "proposals", "layout", "semantic"}
@@ -63,6 +65,12 @@ def build_store() -> GraphStore:
     return InMemoryGraphStore()
 
 
+def build_state() -> StatePort | None:
+    """Durable governance state when RESOURCEAI_STATE_DB names a SQLite file, else None."""
+    path = os.environ.get("RESOURCEAI_STATE_DB")
+    return SqliteState(path) if path else None
+
+
 @dataclass
 class Platform:
     store: GraphStore
@@ -80,18 +88,25 @@ class Platform:
     learning: LearningEngine
     models_in_use: list[str] = field(default_factory=list)
     ontology_packs: PackRegistry = field(default_factory=PackRegistry)
+    state: StatePort | None = None
+    snapshots: dict[str, dict] = field(default_factory=dict)
 
     @classmethod
     def create(cls, store: GraphStore | None = None,
-               role_permissions: dict[str, dict[str, set[str]]] | None = None) -> Platform:
+               role_permissions: dict[str, dict[str, set[str]]] | None = None,
+               state: StatePort | None = None) -> Platform:
         store = store or build_store()
+        state = state or build_state()
         ontology = Ontology.load()
-        audit = AuditLog()
+        saved = state.live_ontology() if state else None
+        if saved:
+            ontology.restore(Ontology.from_state(saved))
+        audit = AuditLog(state)
         policy = PolicyEngine(role_permissions or DEFAULT_ROLE_PERMISSIONS, audit=audit)
-        governance = KnowledgeGovernance(store, ontology, audit)
+        governance = KnowledgeGovernance(store, ontology, audit, state)
         search = HybridSearch(store)
         memory = HierarchicalMemory()
-        return cls(
+        plat = cls(
             store=store, ontology=ontology, audit=audit, policy=policy, governance=governance,
             lineage=LineageGraph(), models=ModelRegistry(),
             compliance=ComplianceMonitor(
@@ -99,7 +114,39 @@ class Platform:
             explainer=Explainer(store, policy, "entities"), search=search, memory=memory,
             rag=GraphRAG(store, search, memory),
             learning=LearningEngine(store, ontology, governance, audit),
+            state=state,
         )
+        governance._on_onto = plat.record_ontology
+        if state and not saved:
+            plat.record_ontology()
+        return plat
+
+    # --- ontology version snapshots (durable when a state store is configured) ----------
+    def record_ontology(self) -> str:
+        """Snapshot the live ontology as `v<version>` and mark it as the live one."""
+        label = f"v{self.ontology.version}"
+        st = self.ontology.to_state()
+        self.snapshots[label] = st
+        if self.state:
+            self.state.save_ontology(label, st, live=True)
+        return label
+
+    def record_induction(self, ont: Ontology) -> str:
+        n = 1 + sum(1 for k in self.ontology_snapshots() if k.startswith("induced-"))
+        label = f"induced-{n}"
+        st = ont.to_state()
+        self.snapshots[label] = st
+        if self.state:
+            self.state.save_ontology(label, st)
+        return label
+
+    def ontology_snapshots(self) -> list[str]:
+        labels = list(self.state.ontology_labels()) if self.state else []
+        return labels + [k for k in self.snapshots if k not in labels]
+
+    def snapshot_ontology(self, label: str) -> Ontology | None:
+        st = self.snapshots.get(label) or (self.state.load_ontology(label) if self.state else None)
+        return Ontology.from_state(st) if st else None
 
     # --- operations shared by the API and the MCP server ---------------------------
     # `subject` is the verified caller. When given, entities whose `access` attributes the
@@ -152,7 +199,8 @@ class Platform:
         return {"valid": not v, "violations": v}
 
     def induce_ontology(self, subject: Subject | None = None) -> dict:
-        return induce(self.store, self._visible_to(subject)).to_dict()
+        ind = induce(self.store, self._visible_to(subject))
+        return {**ind.to_dict(), "snapshot": self.record_induction(ind.ontology)}
 
     def semantic_model(self, subject: Subject | None = None) -> dict:
         return build_semantic_model(self.ontology, self.store, self._visible_to(subject))
@@ -177,6 +225,7 @@ class Platform:
                                for r in o.relation_types.values() if not r.deprecated},
             "knowledge_domains": o.knowledge_domains,
             "available_packs": self.ontology_packs.names(),
+            "snapshots": self.ontology_snapshots(),
         }
 
     def apply_ontology(self, new: Ontology) -> int:
@@ -190,6 +239,7 @@ class Platform:
         old.version = version
         old.history = history
         old.history.append(VersionRecord(version, "compose", new.pack, "ontology"))
+        self.record_ontology()
         return version
 
     def find_path(self, src: str, dst: str, as_of: datetime | None = None,
