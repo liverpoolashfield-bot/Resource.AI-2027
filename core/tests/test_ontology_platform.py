@@ -8,6 +8,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from test_feat003 import SECRET, hdr
 
 from resourceai.api.app import create_app
+from resourceai.governance.audit import AuditLog
 from resourceai.graph.models import Entity
 from resourceai.graph.store import InMemoryGraphStore
 from resourceai.mcp.server import create_mcp_server
@@ -22,7 +23,7 @@ from resourceai.ontology.platform import (
     validate_graph,
 )
 from resourceai.ontology.registry import Ontology, OntologyError, Property
-from resourceai.platform import Platform
+from resourceai.platform import OntologyIncompatible, Platform
 from resourceai.security.zerotrust import TokenVerifier
 
 ORG = {"pack": "acme", "namespace": "https://example.org/acme/",
@@ -172,7 +173,10 @@ def test_api_authz_and_flow(client):
     assert client.post("/ontology/compose", json={"packs": ["nope"]},
                        headers=steward).status_code == 422
     n_before = len(client.app.state.platform.audit.events)
-    r = client.post("/ontology/compose", json={**body, "apply": True}, headers=steward)
+    assert client.post("/ontology/compose", json={**body, "apply": True},
+                       headers=steward).status_code == 403
+    admin = hdr(sub="root", roles=("admin",))
+    r = client.post("/ontology/compose", json={**body, "apply": True}, headers=admin)
     assert r.json()["version"] == 2
     assert any(e.action == "ontology_composed"
                for e in client.app.state.platform.audit.events[n_before:])
@@ -219,3 +223,45 @@ def test_mcp_ontology_tools():
     agent = create_mcp_server(p, roles={"agent"})
     with pytest.raises(ToolError):
         asyncio.run(agent.call_tool("describe_ontology", {}))
+
+
+def test_apply_rejects_incompatible_graph_and_keeps_ontology():
+    p = Platform.create(InMemoryGraphStore())
+    app = TestClient(create_app(p, TokenVerifier(SECRET, "resourceai", "resourceai-core")))
+    admin = hdr(sub="root", roles=("admin",))
+    p.store.upsert_entity(Entity(id="y", type="Pump", name="Y"))
+    p.ontology.add_entity_type("Pump")
+    p.store.upsert_entity(Entity(id="z", type="Pump", name="Z"))
+    composed = p.ontology_packs.compose_names(["core"])
+    assert "Pump" not in composed.entity_types
+    v = p.ontology.version
+    with pytest.raises(OntologyIncompatible) as ei:
+        p.apply_ontology(composed)
+    assert {x["code"] for x in ei.value.violations} == {"unknown_type"}
+    assert p.ontology.version == v and "Pump" in p.ontology.entity_types
+    r = app.post("/ontology/compose", json={"packs": ["core"], "apply": True}, headers=admin)
+    assert r.status_code == 409 and r.json()["detail"]["violations"]
+
+
+def test_audit_write_failure_leaves_memory_unchanged():
+    class Boom:
+        def load_audit(self):
+            return []
+
+        def save_audit(self, seq, row):
+            raise RuntimeError("disk full")
+
+    log = AuditLog(Boom())
+    with pytest.raises(RuntimeError):
+        log.append("a", "x", "r")
+    assert log.events == [] and log.verify()
+
+
+def test_rollback_keeps_snapshot_labels_unique():
+    p = Platform.create(InMemoryGraphStore())
+    prop = p.governance.submit("ontology_entity_type", {"name": "Widget"}, "ann")
+    p.governance.assign_steward("general", "sam")
+    p.governance.approve(prop.id, "sam")
+    p.governance.rollback(prop.id, "sam")
+    labels = [k for k in p.ontology_snapshots() if k.startswith("v")]
+    assert p.ontology.version == 3 and sorted(labels) == ["v2", "v3"]

@@ -71,6 +71,12 @@ def build_state() -> StatePort | None:
     return SqliteState(path) if path else None
 
 
+class OntologyIncompatible(Exception):
+    def __init__(self, violations: list[dict]) -> None:
+        super().__init__(f"{len(violations)} new violations")
+        self.violations = violations
+
+
 @dataclass
 class Platform:
     store: GraphStore
@@ -229,8 +235,15 @@ class Platform:
         }
 
     def apply_ontology(self, new: Ontology) -> int:
-        """Replace the live ontology in place so services holding a reference see it."""
+        """Replace the live ontology in place so services holding a reference see it.
+
+        Rejects the change when it would introduce violations the graph does not have today."""
         old = self.ontology
+        before = {(v["code"], v["ref"]) for v in validate_graph(self.store, old)}
+        new_v = [v for v in validate_graph(self.store, new)
+                 if (v["code"], v["ref"]) not in before]
+        if new_v:
+            raise OntologyIncompatible(new_v)
         version = old.version + 1
         history = [*old.history]
         old.entity_types, old.relation_types = new.entity_types, new.relation_types

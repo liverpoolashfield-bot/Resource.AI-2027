@@ -47,9 +47,9 @@ class AuditLog:
             detail=detail or {}, prev_hash=prev,
         )
         ev.hash = ev.compute_hash()
-        self._events.append(ev)
-        if self._store:
+        if self._store:  # persist first so a failed write leaves memory and disk in step
             self._store.save_audit(ev.seq, ev.model_dump(mode="json"))
+        self._events.append(ev)
         return ev
 
     def first_invalid(self) -> int | None:

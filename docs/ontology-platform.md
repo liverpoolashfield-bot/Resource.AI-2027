@@ -13,7 +13,9 @@ differently (for example a property with another datatype). The composed ontolog
 a whole, so a pack may refer to classes defined elsewhere.
 
 - `GET /ontology/packs` lists packs. `POST /ontology/compose` composes packs and an optional
-  overlay. With `apply` it replaces the live ontology and bumps its version.
+  overlay. With `apply` (admin role only, since it bypasses proposals and rollback) it replaces the live
+  ontology and bumps its version. It is rejected with 409 and a `violations` list when the new
+  ontology would invalidate existing entities.
 - `GET /ontology/diff?a=&b=` compares two specs (`current` or comma separated pack names).
 
 ## Induction
@@ -73,3 +75,8 @@ single authz audit event, not one per entity.
 Each applied or governed ontology change is snapshotted as `v<N>`, and each induction as
 `induced-<N>`. Pass these labels to `/ontology/diff` (`a`, `b`) or `/ontology/export?packs=`.
 Set `RESOURCEAI_STATE_DB=/path/state.db` to keep them, with audit and proposals, across restarts.
+
+The MCP container runs without `RESOURCEAI_STATE_DB` (SQLite is single-writer), so it keeps its own
+in-memory ontology and audit chain. It does not see ontologies applied in core, and its audit
+events are not in core's durable chain. Use the REST API for governed or audited work. The audit
+chain has no external anchor: someone with write access to the DB file can rewrite it consistently.

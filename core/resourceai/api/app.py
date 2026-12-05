@@ -15,7 +15,7 @@ from ..learning.engine import Outcome
 from ..ontology.export import to_jsonld, to_turtle
 from ..ontology.platform import OntologyConflict, diff, load_overlay
 from ..ontology.registry import Ontology, OntologyError
-from ..platform import Platform
+from ..platform import OntologyIncompatible, Platform
 from ..security.zerotrust import TokenVerifier, ZeroTrustMiddleware, secret_from_env
 
 
@@ -131,7 +131,15 @@ def create_app(platform: Platform | None = None, verifier: TokenVerifier | None 
             raise HTTPException(409, {"conflicts": e.conflicts}) from e
         except OntologyError as e:
             raise HTTPException(422, str(e)) from e
-        version = p.apply_ontology(composed) if body.apply else None
+        version = None
+        if body.apply:
+            # Applying bypasses the proposal flow, so it is admin-only and must not orphan data.
+            if "admin" not in who(request).roles:
+                raise HTTPException(403, "applying a composed ontology requires the admin role")
+            try:
+                version = p.apply_ontology(composed)
+            except OntologyIncompatible as e:
+                raise HTTPException(409, {"violations": e.violations}) from e
         log(request, "ontology_composed", "ontology",
             {"packs": body.packs, "overlay": bool(body.overlay), "applied": body.apply})
         return {"pack": composed.pack, "applied": body.apply, "version": version,
