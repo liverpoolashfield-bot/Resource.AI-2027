@@ -3,7 +3,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml ./
 COPY resourceai ./resourceai
-RUN pip install --no-cache-dir . && useradd --system --uid 10001 resourceai
+RUN pip install --no-cache-dir . && useradd --system --uid 10001 resourceai \
+    && mkdir /state && chown 10001 /state
 USER 10001
 EXPOSE 8000 8765
 HEALTHCHECK --interval=15s --timeout=3s --retries=5 \

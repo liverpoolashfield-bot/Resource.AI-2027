@@ -36,8 +36,11 @@
 
 ### Known limitations (not fixed)
 
-- Audit, proposals, lineage and learning state are in memory; run a single worker. Persisting
-  them needs a storage design and is a separate piece of work.
+- Audit log, proposals, stewards and ontology versions persist to SQLite when
+  `RESOURCEAI_STATE_DB` is set (default: in memory). Lineage and learning state are still in
+  memory. SQLite is a single-writer store, so run one worker. Rollback closures are not
+  persisted, so a proposal approved before a restart cannot be rolled back afterwards.
+  Tampering with stored audit rows is detected by `/audit` (`intact: false`), not prevented.
 - The Open WebUI valve `API_TOKEN` is shared, so every Open WebUI user acts as that identity.
   Issue it a low-privilege token. Per-user token forwarding needs Open WebUI session support.
 - Utopia entity/fact write endpoints are unverified (see `utopia-assumption.md`).

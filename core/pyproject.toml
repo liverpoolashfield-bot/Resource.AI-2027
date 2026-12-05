@@ -15,7 +15,7 @@ dev = ["pytest", "pytest-asyncio", "ruff"]
 include = ["resourceai*"]
 
 [tool.setuptools.package-data]
-resourceai = ["ontology/*.yaml"]
+resourceai = ["ontology/*.yaml", "ontology/packs/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

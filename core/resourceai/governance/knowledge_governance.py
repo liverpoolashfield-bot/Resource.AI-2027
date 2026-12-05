@@ -25,21 +25,38 @@ class KProposal(BaseModel):
 
 
 class KnowledgeGovernance:
-    def __init__(self, store: GraphStore, ontology: Ontology, audit: AuditLog | None = None):
+    def __init__(self, store: GraphStore, ontology: Ontology, audit: AuditLog | None = None,
+                 state=None, on_ontology_change: Callable[[], None] | None = None):
         self.store, self.ontology = store, ontology
         self.audit = audit or AuditLog()
+        self._state, self._on_onto = state, on_ontology_change
         self.proposals: dict[str, KProposal] = {}
         self.stewards: dict[str, set[str]] = {}
+        if state:
+            self.proposals = {d["id"]: KProposal.model_validate(d)
+                              for d in state.load_proposals()}
+            self.stewards = {k: set(v) for k, v in state.load_stewards().items()}
         self._undo: dict[str, Callable[[], None]] = {}
+
+    def _save(self, p: KProposal) -> None:
+        if self._state:
+            self._state.save_proposal(p.id, p.model_dump(mode="json"))
+
+    def _onto_changed(self) -> None:
+        if self._on_onto:
+            self._on_onto()
 
     def assign_steward(self, domain: str, person: str) -> None:
         self.stewards.setdefault(domain, set()).add(person)
+        if self._state:
+            self._state.save_stewards({k: sorted(v) for k, v in self.stewards.items()})
         self.audit.append(person, "steward_assigned", domain)
 
     def submit(self, kind: str, payload: dict, proposer: str, domain: str = "general") -> KProposal:
         p = KProposal(id=f"prop-{len(self.proposals) + 1}", kind=kind, payload=payload,
                       proposer=proposer, domain=domain)
         self.proposals[p.id] = p
+        self._save(p)
         self.audit.append(proposer, "proposal_submitted", p.id, {"kind": kind})
         return p
 
@@ -63,6 +80,9 @@ class KnowledgeGovernance:
         except (KeyError, TypeError, ValidationError) as e:
             raise ValueError(f"invalid proposal payload: {e!r}") from e
         p.status, p.reviewer, p.reason = "approved", reviewer, reason
+        self._save(p)
+        if p.kind.startswith("ontology_"):
+            self._onto_changed()
         self.audit.append(reviewer, "proposal_approved", pid, {"kind": p.kind})
         return p
 
@@ -73,11 +93,13 @@ class KnowledgeGovernance:
             self._check_reviewer(p, reviewer)
             self.rollback(pid, reviewer, reason)
             p.status = "rejected"
+            self._save(p)
             return p
         if p.status != "pending":
             raise ValueError(f"proposal is {p.status}")
         self._check_reviewer(p, reviewer)
         p.status, p.reviewer, p.reason = "rejected", reviewer, reason
+        self._save(p)
         self.audit.append(reviewer, "proposal_rejected", pid)
         return p
 
@@ -87,6 +109,9 @@ class KnowledgeGovernance:
             raise ValueError("only applied proposals can be rolled back")
         self._undo.pop(pid)()
         p.status, p.reason = "rolled_back", reason or p.reason
+        self._save(p)
+        if p.kind.startswith("ontology_"):
+            self._onto_changed()
         self.audit.append(actor, "proposal_rolled_back", pid, {"kind": p.kind})
         return p
 

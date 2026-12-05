@@ -46,6 +46,10 @@ class Tools:
         params = {"as_of": as_of} if as_of else {}
         return str(self._call("GET", f"/entities/{entity_id}", params=params))
 
+    def semantic_model(self) -> str:
+        """Describe the knowledge graph: classes, properties, relations, counts, examples."""
+        return str(self._call("GET", "/semantic/model"))
+
     def record_outcome(
         self, id: str, project: str, summary: str, success: bool, lessons: str = ""
     ) -> str:

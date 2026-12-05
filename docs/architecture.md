@@ -61,6 +61,12 @@ flowchart LR
   L -- lessons, proposals --> G
 ```
 
+## Ontology and layout
+
+`ontology/` holds the class hierarchy, packs, composition, induction, validation, export and the
+semantic layer. `layout/` holds the layered and grouped force engines. ABAC filters entities
+before any layout or count is computed. See [ontology-platform.md](ontology-platform.md).
+
 ## Deployment
 
 See `deploy/docker-compose.yml` and `deploy/hybrid/README.md`.

@@ -53,6 +53,8 @@ services:
 
   resourceai-core:
     build: ../core
+    volumes:
+      - core-state:/state
     environment: &core-env
       RESOURCEAI_STORE: ${RESOURCEAI_STORE:-utopia}
       RESOURCEAI_JWT_SECRET: ${RESOURCEAI_JWT_SECRET:?set RESOURCEAI_JWT_SECRET}
@@ -62,6 +64,8 @@ services:
       UTOPIA_URL: http://utopia:1516
       UTOPIA_TOKEN: ${UTOPIA_TOKEN:-}
       UTOPIA_KB: ${UTOPIA_KB:-default}
+      # Durable audit, proposals and ontology versions. Single writer: only core uses it.
+      RESOURCEAI_STATE_DB: ${RESOURCEAI_STATE_DB:-/state/resourceai.db}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -73,6 +77,7 @@ services:
     command: ["python", "-m", "resourceai.mcp.server", "--transport", "streamable-http"]
     environment:
       <<: *core-env
+      RESOURCEAI_STATE_DB: ""  # SQLite is single writer; only resourceai-core owns the file
       RESOURCEAI_MCP_HOST: 0.0.0.0
       RESOURCEAI_MCP_PORT: "8765"
       RESOURCEAI_MCP_TOKEN: ${RESOURCEAI_MCP_TOKEN:?set RESOURCEAI_MCP_TOKEN}
@@ -115,4 +120,5 @@ volumes:
   utopia-data:
   utopia-db-data:
   ollama-data:
+  core-state:
   caddy-data:

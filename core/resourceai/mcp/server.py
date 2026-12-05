@@ -105,6 +105,24 @@ def create_mcp_server(platform: Platform | None = None, actor: str = "mcp-agent"
         audited("risk_forecast", {"project": project})
         return p.risk_forecast(project)
 
+    @mcp.tool()
+    def describe_ontology() -> dict:
+        """Entity types (with parents and properties), relation types and available packs."""
+        audited("describe_ontology", None, "ontology")
+        return p.describe_ontology()
+
+    @mcp.tool()
+    def validate_graph() -> dict:
+        """Check visible entities and relations against the ontology and list violations."""
+        audited("validate_graph", None, "ontology")
+        return p.validate_ontology(subject)
+
+    @mcp.tool()
+    def get_semantic_model() -> dict:
+        """Typed model of the graph: classes, properties, relations, counts, examples."""
+        audited("get_semantic_model", None, "semantic")
+        return p.semantic_model(subject)
+
     return mcp
 
 

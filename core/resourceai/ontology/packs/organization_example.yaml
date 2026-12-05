@@ -1,0 +1,18 @@
+version: 1
+pack: organization_example
+namespace: https://example.org/acme/ontology/
+entity_types:
+  Divisions:
+    description: Business divisions of the organization
+    parent: Teams
+    properties:
+      cost_centre: {datatype: string, required: true}
+  Permits:
+    description: Organization specific permit records
+    parent: Documents
+    properties:
+      expires_on: {datatype: date}
+relation_types:
+  Funds: {domain: [Divisions], range: [Projects], cardinality: many}
+knowledge_domains:
+  - acme delivery standards

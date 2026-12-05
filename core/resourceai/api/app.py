@@ -3,14 +3,19 @@ from __future__ import annotations
 
 import os
 from datetime import datetime
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from ..governance.rbac_abac import Resource, Subject
 from ..graph.models import Entity
 from ..learning.engine import Outcome
-from ..platform import Platform
+from ..ontology.export import to_jsonld, to_turtle
+from ..ontology.platform import OntologyConflict, diff, load_overlay
+from ..ontology.registry import Ontology, OntologyError
+from ..platform import OntologyIncompatible, Platform
 from ..security.zerotrust import TokenVerifier, ZeroTrustMiddleware, secret_from_env
 
 
@@ -49,6 +54,12 @@ class ExplainIn(BaseModel):
     answer: str
     evidence_ids: list[str] = Field(default_factory=list)
     path_between: tuple[str, str] | None = None
+
+
+class ComposeIn(BaseModel):
+    packs: list[str] = Field(min_length=1)
+    overlay: dict | None = None
+    apply: bool = False
 
 
 def verifier_from_env() -> TokenVerifier:
@@ -91,7 +102,85 @@ def create_app(platform: Platform | None = None, verifier: TokenVerifier | None 
                                for r in o.relation_types.values() if not r.deprecated},
             "knowledge_domains": o.knowledge_domains,
             "history": [vars(h) for h in o.history],
+            "snapshots": p.ontology_snapshots(),
         }
+
+    def _spec(spec: str | None) -> Ontology:
+        """'current' (or empty) is the live ontology; a snapshot label (v3, induced-1);
+        otherwise comma separated pack names."""
+        if not spec or spec == "current":
+            return p.ontology
+        snap = p.snapshot_ontology(spec.strip())
+        if snap is not None:
+            return snap
+        try:
+            return p.ontology_packs.compose_names([n.strip() for n in spec.split(",")])
+        except OntologyError as e:
+            raise HTTPException(422, str(e)) from e
+
+    @app.get("/ontology/packs", operation_id="list_ontology_packs")
+    def list_packs() -> list[dict]:
+        return p.ontology_packs.describe()
+
+    @app.post("/ontology/compose", operation_id="compose_ontology")
+    def compose_ontology(body: ComposeIn, request: Request) -> dict:
+        try:
+            overlays = [load_overlay(body.overlay)] if body.overlay else []
+            composed = p.ontology_packs.compose_names(body.packs, *overlays)
+        except OntologyConflict as e:
+            raise HTTPException(409, {"conflicts": e.conflicts}) from e
+        except OntologyError as e:
+            raise HTTPException(422, str(e)) from e
+        version = None
+        if body.apply:
+            # Applying bypasses the proposal flow, so it is admin-only and must not orphan data.
+            if "admin" not in who(request).roles:
+                raise HTTPException(403, "applying a composed ontology requires the admin role")
+            try:
+                version = p.apply_ontology(composed)
+            except OntologyIncompatible as e:
+                raise HTTPException(409, {"violations": e.violations}) from e
+        log(request, "ontology_composed", "ontology",
+            {"packs": body.packs, "overlay": bool(body.overlay), "applied": body.apply})
+        return {"pack": composed.pack, "applied": body.apply, "version": version,
+                "diff_from_current": diff(p.ontology, composed) if not body.apply else {},
+                "entity_types": len(composed.entity_types),
+                "relation_types": len(composed.relation_types)}
+
+    @app.post("/ontology/induce", operation_id="induce_ontology")
+    def induce_ontology(request: Request) -> dict:
+        log(request, "ontology_induced", "ontology")
+        return p.induce_ontology(who(request))
+
+    @app.get("/ontology/validate", operation_id="validate_graph")
+    def validate_ontology(request: Request) -> dict:
+        return p.validate_ontology(who(request))
+
+    @app.get("/ontology/diff", operation_id="diff_ontology")
+    def diff_ontology(a: str = "current", b: str = "current") -> dict:
+        return diff(_spec(a), _spec(b))
+
+    @app.get("/ontology/export", operation_id="export_ontology")
+    def export_ontology(format: Literal["jsonld", "turtle"] = "jsonld",
+                        packs: str | None = None):
+        onto = _spec(packs)
+        if format == "turtle":
+            return PlainTextResponse(to_turtle(onto), media_type="text/turtle")
+        return to_jsonld(onto)
+
+    @app.get("/layout/graph", operation_id="layout_graph")
+    def layout_graph_route(request: Request, engine: Literal["layered", "force"] = "layered",
+                           type: str | None = None, limit: int = 100) -> dict:
+        # Hidden entities are removed before layout; one audit record (the authz event).
+        return p.layout_graph(engine, type, limit, who(request))
+
+    @app.get("/layout/schema", operation_id="layout_schema")
+    def layout_schema_route() -> dict:
+        return p.layout_schema()
+
+    @app.get("/semantic/model", operation_id="get_semantic_model")
+    def semantic_model(request: Request) -> dict:
+        return p.semantic_model(who(request))
 
     @app.get("/entities", operation_id="list_entities")
     def list_entities(request: Request, type: str | None = None) -> list[dict]:

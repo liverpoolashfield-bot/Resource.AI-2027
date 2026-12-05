@@ -142,7 +142,8 @@ def test_mcp_tools(platform):
     server = create_mcp_server(platform, roles={"steward"})
     names = {t.name for t in asyncio.run(server.list_tools())}
     assert names == {"search_knowledge", "get_entity_as_of", "find_path", "graph_rag_answer",
-                     "record_outcome", "propose_fact", "list_lessons", "risk_forecast"}
+                     "record_outcome", "propose_fact", "list_lessons", "risk_forecast",
+                     "describe_ontology", "validate_graph", "get_semantic_model"}
 
     def call(name, **args):
         res = asyncio.run(server.call_tool(name, args))
