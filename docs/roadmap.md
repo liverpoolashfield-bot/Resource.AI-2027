@@ -10,3 +10,5 @@
 | 5 | Model retraining pipelines, evaluation harness, OIDC provider integration | Planned |
 
 Daily log: [progress.md](progress.md).
+
+Code reference: [code-reference.md](code-reference.md). Analysis and prioritised improvements: [analysis.md](analysis.md).

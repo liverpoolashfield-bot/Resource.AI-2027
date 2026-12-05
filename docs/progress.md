@@ -19,3 +19,8 @@
 - Added durable governance state: a `StatePort` with a stdlib SQLite adapter, selected by
   `RESOURCEAI_STATE_DB`. The hash-chained audit log, proposals, stewards and ontology versions
   survive restarts. Ontology snapshots (`v<N>`, `induced-<N>`) are usable in `/ontology/diff`.
+
+- Added [code-reference.md](code-reference.md) and [analysis.md](analysis.md): module, REST, MCP and
+  configuration reference, plus a review of strengths, weaknesses, prioritised improvements and
+  three confirmed defects (outcome ids with `:`, entity overwrite via `POST /entities`,
+  `GET /proposals` payload exposure). No product code changed.
