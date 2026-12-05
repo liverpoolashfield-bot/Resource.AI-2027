@@ -9,3 +9,9 @@
 - Added the REST API with RBAC/ABAC and audit, the MCP server (8 tools), Open WebUI tool and
   filter, Docker Compose, Helm skeleton, hybrid overlays and docs.
 - Verified Utopia's real REST prefix and MCP endpoint against upstream and corrected the adapter.
+
+## 2026-12-06
+
+- Added deterministic layout engines (layered, grouped force), schema layout, the semantic layer
+  model, `/layout/*` and `/semantic/model` routes, MCP tool `get_semantic_model` and
+  `docs/ontology-platform.md`.

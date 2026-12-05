@@ -155,6 +155,20 @@ def create_app(platform: Platform | None = None, verifier: TokenVerifier | None 
             return PlainTextResponse(to_turtle(onto), media_type="text/turtle")
         return to_jsonld(onto)
 
+    @app.get("/layout/graph", operation_id="layout_graph")
+    def layout_graph_route(request: Request, engine: Literal["layered", "force"] = "layered",
+                           type: str | None = None, limit: int = 100) -> dict:
+        # Hidden entities are removed before layout; one audit record (the authz event).
+        return p.layout_graph(engine, type, limit, who(request))
+
+    @app.get("/layout/schema", operation_id="layout_schema")
+    def layout_schema_route() -> dict:
+        return p.layout_schema()
+
+    @app.get("/semantic/model", operation_id="get_semantic_model")
+    def semantic_model(request: Request) -> dict:
+        return p.semantic_model(who(request))
+
     @app.get("/entities", operation_id="list_entities")
     def list_entities(request: Request, type: str | None = None) -> list[dict]:
         # One audit record per request (the middleware's authz event); per-entity filtering

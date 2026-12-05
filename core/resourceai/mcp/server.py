@@ -117,6 +117,12 @@ def create_mcp_server(platform: Platform | None = None, actor: str = "mcp-agent"
         audited("validate_graph", None, "ontology")
         return p.validate_ontology(subject)
 
+    @mcp.tool()
+    def get_semantic_model() -> dict:
+        """Typed model of the graph: classes, properties, relations, counts, examples."""
+        audited("get_semantic_model", None, "semantic")
+        return p.semantic_model(subject)
+
     return mcp
 
 

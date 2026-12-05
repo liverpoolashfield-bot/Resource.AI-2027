@@ -24,14 +24,16 @@ from .governance.rbac_abac import PolicyEngine, Resource, Subject
 from .graph.models import Entity
 from .graph.search import HybridSearch
 from .graph.store import GraphStore, InMemoryGraphStore, UtopiaGraphStore
+from .layout.service import layout_graph, layout_schema
 from .learning.engine import LearningEngine, Outcome
 from .memory.hierarchy import HierarchicalMemory
 from .ontology.platform import PackRegistry, induce, validate_graph
 from .ontology.registry import Ontology, VersionRecord
+from .ontology.semantic_layer import build_semantic_model
 from .rag.graph_rag import GraphRAG
 
 ALL_READ = {"ontology", "entities", "facts", "search", "graphrag", "explain", "lineage",
-            "proposals"}
+            "proposals", "layout", "semantic"}
 
 # "proposals:write" submits a proposal; only "proposals:approve" (steward, admin) may approve
 # or reject one.
@@ -151,6 +153,17 @@ class Platform:
 
     def induce_ontology(self, subject: Subject | None = None) -> dict:
         return induce(self.store, self._visible_to(subject)).to_dict()
+
+    def semantic_model(self, subject: Subject | None = None) -> dict:
+        return build_semantic_model(self.ontology, self.store, self._visible_to(subject))
+
+    def layout_graph(self, engine: str = "layered", type: str | None = None, limit: int = 100,
+                     subject: Subject | None = None) -> dict:
+        return layout_graph(self.store, self.ontology, engine, type, limit,  # type: ignore[arg-type]
+                            self._visible_to(subject))
+
+    def layout_schema(self) -> dict:
+        return layout_schema(self.ontology)
 
     def describe_ontology(self) -> dict:
         o = self.ontology
