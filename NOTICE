@@ -1,0 +1,6 @@
+Resource.AI Enterprise Intelligence Platform
+
+This product composes, without modification, the following upstream projects:
+
+- Open WebUI (https://github.com/open-webui/open-webui), BSD-3-Clause with branding clause.
+- Utopia (https://github.com/deeplethe/utopia), Apache-2.0. Copyright the Utopia authors.

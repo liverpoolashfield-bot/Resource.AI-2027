@@ -1,0 +1,47 @@
+version: 1
+entity_types:
+  People: {description: Individual employees and stakeholders}
+  Teams: {description: Groups of people}
+  Projects: {description: Planned bodies of work}
+  Tasks: {description: Units of work within projects}
+  Assets: {description: Physical or digital assets}
+  Documents: {description: Files, drawings, reports, emails}
+  Risks: {description: Threats to objectives}
+  Opportunities: {description: Potential positive outcomes}
+  Suppliers: {description: Providers of goods}
+  Contractors: {description: Providers of services or construction}
+  Customers: {description: Buyers or clients}
+  Contracts: {description: Binding agreements}
+  Equipment: {description: Operational equipment and plant}
+  Locations: {description: Sites, buildings, rooms}
+  Processes: {description: Repeatable business processes}
+  Decisions: {description: Recorded decisions}
+  LessonsLearned: {description: Captured lessons}
+  Defects: {description: Quality defects and snags}
+  Resources: {description: Labour, material and financial resources}
+relation_types:
+  Owns: {domain: [People, Teams, Customers, Suppliers], range: [Assets, Projects, Risks, Processes, Equipment, Contracts, Documents]}
+  Manages: {domain: [People, Teams], range: [Projects, Tasks, Teams, Resources, Processes, Contracts, Assets, Locations]}
+  ParticipatesIn: {domain: [People, Teams, Contractors, Suppliers], range: [Projects, Tasks, Processes, Decisions]}
+  ReportsTo: {domain: [People, Teams], range: [People, Teams]}
+  References: {domain: [Documents, Decisions, LessonsLearned, Contracts], range: [Documents, Projects, Assets, Risks, Contracts, Decisions, Defects, Equipment, Locations]}
+  DependsOn: {domain: [Tasks, Projects, Processes, Equipment], range: [Tasks, Projects, Processes, Equipment, Resources, Suppliers]}
+  Creates: {domain: [People, Teams, Contractors, Processes, Tasks], range: [Documents, Assets, Decisions, LessonsLearned, Defects, Risks]}
+  Mitigates: {domain: [Tasks, Processes, Decisions, Resources], range: [Risks, Defects]}
+  Causes: {domain: [Risks, Defects, Equipment, Decisions, Tasks], range: [Risks, Defects, Opportunities]}
+  Resolves: {domain: [Tasks, Decisions, People, Teams, Contractors], range: [Defects, Risks]}
+  Impacts: {domain: [Risks, Defects, Decisions, Opportunities, Equipment], range: [Projects, Tasks, Assets, Customers, Processes, Locations]}
+  Delivers: {domain: [Suppliers, Contractors, Teams, Projects], range: [Projects, Assets, Equipment, Resources, Documents]}
+  Procures: {domain: [People, Teams, Projects, Contracts], range: [Equipment, Resources, Assets, Suppliers, Contractors]}
+  Supports: {domain: [Teams, People, Processes, Equipment, Documents], range: [Projects, Processes, Assets, Customers, Decisions, Tasks]}
+  Approves: {domain: [People, Teams], range: [Decisions, Documents, Contracts, Tasks, Projects]}
+knowledge_domains:
+  - value engineering
+  - procurement
+  - risk management
+  - defects and quality
+  - capital delivery
+  - facilities management
+  - health and safety
+  - commercial and contracts
+  - sustainability
