@@ -1,6 +1,7 @@
 """Graph RAG: vector/keyword hits expanded by k-hop neighbourhood."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -36,8 +37,12 @@ class GraphRAG:
     def retrieve(
         self, query: str, k: int = 3, hops: int = 1, as_of: datetime | None = None,
         scopes: dict[str, str] | None = None,
+        visible: Callable[[Entity], bool] | None = None,
     ) -> RagContext:
-        ctx = RagContext(seeds=[e for e, _ in self.search.search(query, limit=k)])
+        """`visible` (entity -> bool) hides entities the caller may not read, with their facts."""
+        visible = visible or (lambda _e: True)
+        ctx = RagContext(seeds=[e for e, _ in self.search.search(query, limit=k * 4)
+                                if visible(e)][:k])
         seen = {e.id for e in ctx.seeds}
         frontier = list(seen)
         for _ in range(hops):
@@ -46,13 +51,15 @@ class GraphRAG:
                 for n in self.store.neighbors(eid, as_of):
                     if n not in seen:
                         seen.add(n)
-                        nxt.append(n)
                         ent = self.store.get_entity(n)
-                        if ent:
+                        if ent and visible(ent):  # hidden nodes are not expanded either
+                            nxt.append(n)
                             ctx.neighbourhood.append(ent)
             frontier = nxt
-        for eid in seen:
-            ctx.facts.extend(self.store.facts(eid, as_of))
+        shown = {e.id for e in ctx.seeds + ctx.neighbourhood}
+        for eid in shown:
+            ctx.facts.extend(f for f in self.store.facts(eid, as_of)
+                             if not f.is_relation or str(f.object) in shown)
         if self.memory and scopes:
             ctx.memories = self.memory.recall(query, scopes)
         return ctx

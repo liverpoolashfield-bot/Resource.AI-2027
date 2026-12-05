@@ -53,9 +53,11 @@ class PolicyEngine:
                     return role
         return None
 
-    def decide(self, subject: Subject, resource: Resource, action: str) -> Decision:
+    def decide(self, subject: Subject, resource: Resource, action: str,
+               audit: bool = True) -> Decision:
+        """Decide and (by default) append an audit event. Bulk filters pass audit=False."""
         d = self._decide(subject, resource, action)
-        if self.audit:
+        if self.audit and audit:
             self.audit.append(subject.id, f"authz:{action}", resource.type,
                               {"allowed": d.allowed, "reason": d.reason, "rule": d.rule})
         return d

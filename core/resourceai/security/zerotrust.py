@@ -48,6 +48,7 @@ class TokenVerifier:
 
 
 def sign_request(secret: str, method: str, path: str, body: bytes, ts: int | None = None) -> dict:
+    """`path` includes the query string, e.g. "/facts?subject=a&as_of=2024-01-01"."""
     ts = int(time.time()) if ts is None else ts
     sig = _mac(secret, method, path, body, ts)
     return {"X-Service-Timestamp": str(ts), "X-Service-Signature": sig}
@@ -58,8 +59,28 @@ def _mac(secret: str, method: str, path: str, body: bytes, ts: int) -> str:
     return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
 
 
+class ReplayCache:
+    """Remembers accepted signatures for the skew window so a request cannot be replayed.
+
+    In-process only: with several workers each keeps its own cache (see docs/governance.md).
+    """
+
+    def __init__(self, ttl: int = 600) -> None:
+        self.ttl, self._seen = ttl, {}
+
+    def check_and_add(self, sig: str, now: float | None = None) -> bool:
+        now = time.time() if now is None else now
+        self._seen = {k: t for k, t in self._seen.items() if now - t < self.ttl}
+        if sig in self._seen:
+            return False
+        self._seen[sig] = now
+        return True
+
+
 def verify_service_request(secret: str, method: str, path: str, body: bytes, headers: dict,
-                           max_skew: int = 300, now: int | None = None) -> None:
+                           max_skew: int = 300, now: int | None = None,
+                           replay: ReplayCache | None = None) -> None:
+    """`path` must include the query string ("/search?q=x"), which the MAC covers."""
     try:
         ts = int(headers["X-Service-Timestamp"])
         sig = headers["X-Service-Signature"]
@@ -69,6 +90,8 @@ def verify_service_request(secret: str, method: str, path: str, body: bytes, hea
         raise AuthError("stale service request")
     if not hmac.compare_digest(sig, _mac(secret, method, path, body, ts)):
         raise AuthError("bad service signature")
+    if replay is not None and not replay.check_and_add(sig):
+        raise AuthError("replayed service request")
 
 
 _ACTIONS = {"GET": "read", "HEAD": "read", "POST": "write", "PUT": "write",
@@ -86,6 +109,7 @@ class ZeroTrustMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self.verifier, self.policy = verifier, policy
         self.service_secret, self.public_paths = service_secret, public_paths
+        self.replay = ReplayCache()
 
     async def dispatch(self, request, call_next):
         if request.url.path in self.public_paths:
@@ -95,12 +119,15 @@ class ZeroTrustMiddleware(BaseHTTPMiddleware):
             if auth.lower().startswith("bearer "):
                 subject = self.verifier.verify(auth[7:])
             elif self.service_secret and "x-service-signature" in request.headers:
-                verify_service_request(self.service_secret, request.method, request.url.path,
+                target = request.url.path + (
+                    f"?{request.url.query}" if request.url.query else "")
+                verify_service_request(self.service_secret, request.method, target,
                                        await request.body(), dict(request.headers) | {
                                            "X-Service-Timestamp": request.headers.get(
                                                "x-service-timestamp", ""),
                                            "X-Service-Signature": request.headers[
-                                               "x-service-signature"]})
+                                               "x-service-signature"]},
+                                       replay=self.replay)
                 subject = Subject("service", {"service"})
             else:
                 raise AuthError("missing credentials")
@@ -108,6 +135,9 @@ class ZeroTrustMiddleware(BaseHTTPMiddleware):
             return JSONResponse({"detail": str(e)}, status_code=401)
         rtype = request.url.path.strip("/").split("/")[0] or "root"
         action = _ACTIONS.get(request.method, "write")
+        if rtype == "proposals" and request.method == "POST" and request.url.path.rstrip(
+                "/").endswith(("/approve", "/reject")):
+            action = "approve"  # reviewing is a distinct permission from submitting
         if not self.policy.decide(subject, Resource(rtype), action).allowed:
             return JSONResponse({"detail": "forbidden"}, status_code=403)
         request.state.subject = subject

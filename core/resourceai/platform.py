@@ -20,7 +20,8 @@ from .governance.explain import Explainer
 from .governance.knowledge_governance import KnowledgeGovernance
 from .governance.lineage import LineageGraph
 from .governance.model_registry import ModelRegistry
-from .governance.rbac_abac import PolicyEngine
+from .governance.rbac_abac import PolicyEngine, Resource, Subject
+from .graph.models import Entity
 from .graph.search import HybridSearch
 from .graph.store import GraphStore, InMemoryGraphStore, UtopiaGraphStore
 from .learning.engine import LearningEngine, Outcome
@@ -31,6 +32,8 @@ from .rag.graph_rag import GraphRAG
 ALL_READ = {"ontology", "entities", "facts", "search", "graphrag", "explain", "lineage",
             "proposals"}
 
+# "proposals:write" submits a proposal; only "proposals:approve" (steward, admin) may approve
+# or reject one.
 # Resource type = first URL path segment. POST maps to "write", so query-style POST routes
 # (graphrag, explain, search) need "write" even though they do not mutate the graph.
 DEFAULT_ROLE_PERMISSIONS: dict[str, dict[str, set[str]]] = {
@@ -40,9 +43,12 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, dict[str, set[str]]] = {
                 "proposals": {"read", "write"}},
     "steward": {**{t: {"read"} for t in ALL_READ},
                 "graphrag": {"read", "write"}, "explain": {"read", "write"},
-                "proposals": {"read", "write"}, "facts": {"read", "write"},
+                "proposals": {"read", "write", "approve"}, "facts": {"read", "write"},
                 "entities": {"read", "write"}, "learning": {"read", "write"},
                 "audit": {"read"}, "compliance": {"read"}},
+    # Signed service-to-service calls (HMAC): read-only plus the query-style POST routes.
+    "service": {**{t: {"read"} for t in ALL_READ},
+                "graphrag": {"read", "write"}, "explain": {"read", "write"}},
     "agent": {"search": {"read"}, "entities": {"read"}, "graphrag": {"read", "write"},
               "proposals": {"write"}},
 }
@@ -92,37 +98,91 @@ class Platform:
         )
 
     # --- operations shared by the API and the MCP server ---------------------------
-    def search_knowledge(self, query: str, limit: int = 5, type: str | None = None) -> list[dict]:
-        return [{"id": e.id, "type": e.type, "name": e.name, "score": round(s, 4)}
-                for e, s in self.search.search(query, limit=limit, type=type)]
+    # `subject` is the verified caller. When given, entities whose `access` attributes the
+    # subject may not read are hidden (or, for single-entity reads, PermissionError is raised).
+    def can_see(self, subject: Subject | None, entity: Entity) -> bool:
+        if subject is None:
+            return True
+        res = Resource("entities", entity.properties.get("access", {}))
+        return self.policy.decide(subject, res, "read", audit=False).allowed
 
-    def entity_as_of(self, entity_id: str, as_of: datetime | None = None) -> dict | None:
+    def search_knowledge(self, query: str, limit: int = 5, type: str | None = None,
+                         subject: Subject | None = None) -> list[dict]:
+        hits = self.search.search(query, limit=limit if subject is None else limit * 4,
+                                  type=type)
+        return [{"id": e.id, "type": e.type, "name": e.name, "score": round(s, 4)}
+                for e, s in hits if self.can_see(subject, e)][:limit]
+
+    def entity_as_of(self, entity_id: str, as_of: datetime | None = None,
+                     subject: Subject | None = None) -> dict | None:
         ent = self.store.get_entity(entity_id)
         if ent is None:
             return None
+        if subject is not None:
+            res = Resource("entities", ent.properties.get("access", {}))
+            self.policy.check(subject, res, "read")
         return {"entity": ent.model_dump(mode="json"),
-                "facts": [f.model_dump(mode="json") for f in self.store.facts(entity_id, as_of)]}
+                "facts": [f.model_dump(mode="json")
+                          for f in self.visible_facts(entity_id, as_of, subject)]}
 
-    def find_path(self, src: str, dst: str, as_of: datetime | None = None) -> list[str] | None:
-        return self.store.path(src, dst, as_of)
+    def visible_facts(self, entity_id: str, as_of: datetime | None = None,
+                      subject: Subject | None = None) -> list:
+        """Facts of an entity; empty if the entity is hidden, and relations to hidden ones."""
+        ent = self.store.get_entity(entity_id)
+        if subject is not None and ent is not None and not self.can_see(subject, ent):
+            return []
+        out = []
+        for f in self.store.facts(entity_id, as_of):
+            if f.is_relation and subject is not None:
+                other = self.store.get_entity(str(f.object))
+                if other is not None and not self.can_see(subject, other):
+                    continue
+            out.append(f)
+        return out
+
+    def find_path(self, src: str, dst: str, as_of: datetime | None = None,
+                  subject: Subject | None = None) -> list[str] | None:
+        path = self.store.path(src, dst, as_of)
+        if path and subject is not None:
+            for eid in path:
+                ent = self.store.get_entity(eid)
+                if ent is not None and not self.can_see(subject, ent):
+                    return None
+        return path
 
     def graph_rag(self, query: str, k: int = 3, hops: int = 1,
-                  as_of: datetime | None = None) -> dict:
-        ctx = self.rag.retrieve(query, k=k, hops=hops, as_of=as_of)
+                  as_of: datetime | None = None, subject: Subject | None = None) -> dict:
+        ctx = self.rag.retrieve(query, k=k, hops=hops, as_of=as_of,
+                                visible=lambda e: self.can_see(subject, e))
         return {"query": query, "context": ctx.render(),
                 "seeds": [e.id for e in ctx.seeds],
                 "neighbourhood": [e.id for e in ctx.neighbourhood]}
 
     def record_outcome(self, outcome: Outcome, actor: str) -> dict:
-        self.audit.append(actor, "record_outcome", outcome.id, {"success": outcome.success})
-        return self.learning.run_cycle([outcome]).model_dump(mode="json")
+        return self.record_outcomes([outcome], actor)
+
+    def record_outcomes(self, outcomes: list[Outcome], actor: str) -> dict:
+        """Run one learning cycle. Caller-supplied relations become proposals, not writes."""
+        proposed, clean = [], []
+        for o in outcomes:
+            self.audit.append(actor, "record_outcome", o.id, {"success": o.success})
+            for s, pred, obj in o.relations:
+                proposed.append(self.propose(
+                    "relation", {"subject": s, "predicate": pred, "object": obj}, actor)["id"])
+            clean.append(o.model_copy(update={"relations": []}))
+        report = self.learning.run_cycle(clean).model_dump(mode="json")
+        report["relation_proposals"] = proposed
+        return report
 
     def propose(self, kind: str, payload: dict, proposer: str, domain: str = "general") -> dict:
         return self.governance.submit(kind, payload, proposer, domain).model_dump(mode="json")
 
-    def lessons(self, project: str | None = None, limit: int = 20) -> list[dict]:
+    def lessons(self, project: str | None = None, limit: int = 20,
+                subject: Subject | None = None) -> list[dict]:
         out = []
         for e in self.store.list_entities("LessonsLearned"):
+            if not self.can_see(subject, e):
+                continue
             if project and e.properties.get("project") != project:
                 continue
             out.append({"id": e.id, "text": e.properties.get("text", e.name),

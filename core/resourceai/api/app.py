@@ -95,22 +95,22 @@ def create_app(platform: Platform | None = None, verifier: TokenVerifier | None 
 
     @app.get("/entities", operation_id="list_entities")
     def list_entities(request: Request, type: str | None = None) -> list[dict]:
-        out = []
-        for e in p.store.list_entities(type):
-            res = Resource("entities", e.properties.get("access", {}))
-            if p.policy.decide(who(request), res, "read").allowed:
-                out.append(e.model_dump(mode="json"))
+        # One audit record per request (the middleware's authz event); per-entity filtering
+        # is silent so a list of N entities does not append N events.
+        subject = who(request)
+        out = [e.model_dump(mode="json") for e in p.store.list_entities(type)
+               if p.can_see(subject, e)]
+        log(request, "entities_listed", "entities", {"type": type, "returned": len(out)})
         return out
 
     @app.get("/entities/{entity_id}", operation_id="get_entity")
     def get_entity(entity_id: str, request: Request, as_of: datetime | None = None) -> dict:
-        data = p.entity_as_of(entity_id, as_of)
+        try:
+            data = p.entity_as_of(entity_id, as_of, who(request))
+        except PermissionError as e:
+            raise HTTPException(403, "forbidden for this entity") from e
         if data is None:
             raise HTTPException(404, "entity not found")
-        ent = data["entity"]
-        res = Resource("entities", ent["properties"].get("access", {}))
-        if not p.policy.decide(who(request), res, "read").allowed:
-            raise HTTPException(403, "forbidden for this entity")
         return data
 
     @app.post("/entities", operation_id="upsert_entity", status_code=201)
@@ -127,11 +127,18 @@ def create_app(platform: Platform | None = None, verifier: TokenVerifier | None 
         return saved.model_dump(mode="json")
 
     @app.get("/facts", operation_id="list_facts")
-    def list_facts(subject: str, as_of: datetime | None = None) -> list[dict]:
-        return [f.model_dump(mode="json") for f in p.store.facts(subject, as_of)]
+    def list_facts(subject: str, request: Request, as_of: datetime | None = None) -> list[dict]:
+        return [f.model_dump(mode="json")
+                for f in p.visible_facts(subject, as_of, who(request))]
 
     @app.post("/facts", operation_id="add_fact", status_code=201)
     def add_fact(fact: FactIn, request: Request) -> dict:
+        for eid in (fact.subject, str(fact.object) if fact.is_relation else None):
+            ent = p.store.get_entity(eid) if eid else None
+            if ent is not None:
+                res = Resource("entities", ent.properties.get("access", {}))
+                if not p.policy.decide(who(request), res, "write").allowed:
+                    raise HTTPException(403, "forbidden for this entity")
         if fact.is_relation:
             s, o = p.store.get_entity(fact.subject), p.store.get_entity(str(fact.object))
             if not (s and o and p.ontology.check_relation(fact.predicate, s.type, o.type)):
@@ -144,18 +151,19 @@ def create_app(platform: Platform | None = None, verifier: TokenVerifier | None 
         return saved.model_dump(mode="json")
 
     @app.get("/search", operation_id="search_knowledge")
-    def search(q: str, limit: int = 5, type: str | None = None) -> list[dict]:
-        return p.search_knowledge(q, limit, type)
+    def search(request: Request, q: str, limit: int = 5, type: str | None = None) -> list[dict]:
+        return p.search_knowledge(q, limit, type, who(request))
 
     @app.post("/graphrag/query", operation_id="graphrag_query")
     def graphrag_query(body: RagQuery, request: Request) -> dict:
         log(request, "graphrag_query", "graphrag", {"query": body.query})
-        return p.graph_rag(body.query, body.k, body.hops, body.as_of)
+        return p.graph_rag(body.query, body.k, body.hops, body.as_of, who(request))
 
     @app.post("/learning/cycle", operation_id="run_learning_cycle")
     def learning_cycle(body: CycleIn, request: Request) -> dict:
         log(request, "learning_cycle_requested", "learning", {"outcomes": len(body.outcomes)})
-        return p.learning.run_cycle(body.outcomes).model_dump(mode="json")
+        # Relations in outcomes are turned into proposals; they never write to the graph here.
+        return p.record_outcomes(body.outcomes, who(request).id)
 
     @app.get("/proposals", operation_id="list_proposals")
     def list_proposals(status: str | None = None) -> list[dict]:
@@ -191,10 +199,20 @@ def create_app(platform: Platform | None = None, verifier: TokenVerifier | None 
                 "events": [e.model_dump(mode="json") for e in p.audit.events[-limit:]]}
 
     @app.get("/lineage/{node_id:path}", operation_id="get_lineage")
-    def get_lineage(node_id: str) -> dict:
-        return {"node": node_id, "upstream": p.lineage.upstream(node_id),
+    def get_lineage(node_id: str, request: Request) -> dict:
+        subject = who(request)
+
+        def shown(nid: str) -> bool:
+            if not nid.startswith("entity:"):
+                return True
+            ent = p.store.get_entity(nid.removeprefix("entity:"))
+            return ent is None or p.can_see(subject, ent)
+
+        if not shown(node_id):
+            raise HTTPException(403, "forbidden for this entity")
+        return {"node": node_id, "upstream": [n for n in p.lineage.upstream(node_id) if shown(n)],
                 "sources": p.lineage.sources(node_id),
-                "downstream": p.lineage.downstream(node_id)}
+                "downstream": [n for n in p.lineage.downstream(node_id) if shown(n)]}
 
     @app.get("/compliance", operation_id="get_compliance")
     def get_compliance() -> dict:

@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from ..graph.models import Entity, now
 from ..graph.store import GraphStore
@@ -58,7 +58,10 @@ class KnowledgeGovernance:
         if p.status != "pending":
             raise ValueError(f"proposal is {p.status}")
         self._check_reviewer(p, reviewer)
-        self._undo[pid] = self._apply(p)
+        try:
+            self._undo[pid] = self._apply(p)
+        except (KeyError, TypeError, ValidationError) as e:
+            raise ValueError(f"invalid proposal payload: {e!r}") from e
         p.status, p.reviewer, p.reason = "approved", reviewer, reason
         self.audit.append(reviewer, "proposal_approved", pid, {"kind": p.kind})
         return p
@@ -103,6 +106,9 @@ class KnowledgeGovernance:
                     self.store.upsert_entity(prev)
             return undo_entity
         if p.kind == "relation":
+            s, o = self.store.get_entity(pl["subject"]), self.store.get_entity(str(pl["object"]))
+            if not (s and o and self.ontology.check_relation(pl["predicate"], s.type, o.type)):
+                raise ValueError("relation violates the ontology or entities are unknown")
             fact = self.store.add_fact(pl["subject"], pl["predicate"], pl["object"],
                                        is_relation=True)
             return lambda: self.store.close_fact(fact.id)

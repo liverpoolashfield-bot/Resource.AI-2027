@@ -5,7 +5,7 @@ name: resourceai
 
 services:
   open-webui:
-    image: ghcr.io/open-webui/open-webui:main
+    image: ${OPENWEBUI_IMAGE:-ghcr.io/open-webui/open-webui:v0.6.18}
     environment:
       WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?set WEBUI_SECRET_KEY}
       OPENAI_API_BASE_URL: ${OPENAI_API_BASE_URL:-https://api.openai.com/v1}
@@ -76,6 +76,12 @@ services:
       RESOURCEAI_MCP_HOST: 0.0.0.0
       RESOURCEAI_MCP_PORT: "8765"
       RESOURCEAI_MCP_TOKEN: ${RESOURCEAI_MCP_TOKEN:?set RESOURCEAI_MCP_TOKEN}
+    # The image HEALTHCHECK probes core on :8000; the MCP server listens on :8765.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8765), 3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
     ports:
       - "127.0.0.1:8765:8765"
     depends_on:
@@ -83,7 +89,7 @@ services:
     restart: unless-stopped
 
   ollama:
-    image: ollama/ollama:latest
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.9.6}
     profiles: ["ollama"]
     volumes:
       - ollama-data:/root/.ollama

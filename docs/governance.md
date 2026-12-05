@@ -16,3 +16,29 @@
 - **Compliance**: `GET /compliance` runs audit chain, approved-model and review backlog rules.
 - **Explainability**: `POST /explain` returns evidence, path, policy decisions, redactions and
   confidence for an answer.
+
+## Review follow-up (security hardening)
+
+- **Approval is its own permission.** `proposals:write` submits; only `proposals:approve`
+  (steward, admin) may approve or reject. Per-domain stewards, when assigned, narrow this
+  further. With no stewards assigned for a domain the role gate alone applies.
+- **Learning is not a write path for relations.** Relations in outcomes become `relation`
+  proposals (ids returned as `relation_proposals`). Lessons are still written directly and
+  need `learning:write`; MCP `record_outcome` needs it too (the default `agent` role lacks it).
+- **ABAC covers every read.** Search, Graph RAG, facts, paths, lineage, lessons and MCP tools
+  hide entities the caller's `access` attributes forbid. Bulk filters do not write one audit
+  event per entity.
+- **MCP** runs as one service identity with roles from `RESOURCEAI_MCP_ROLES` (default
+  `agent`) and refuses to start over HTTP without `RESOURCEAI_MCP_TOKEN`.
+- **Service HMAC** uses the `service` role (read-only plus graphrag/explain POST), signs
+  `path?query`, and rejects replays through an in-process cache (one per worker).
+- `SovereigntyPolicy(strict=True)` denies data that has no region label.
+
+### Known limitations (not fixed)
+
+- Audit, proposals, lineage and learning state are in memory; run a single worker. Persisting
+  them needs a storage design and is a separate piece of work.
+- The Open WebUI valve `API_TOKEN` is shared, so every Open WebUI user acts as that identity.
+  Issue it a low-privilege token. Per-user token forwarding needs Open WebUI session support.
+- Utopia entity/fact write endpoints are unverified (see `utopia-assumption.md`).
+- Compose image tags (`OPENWEBUI_IMAGE`, `OLLAMA_IMAGE`) are pinned but were not pulled here.

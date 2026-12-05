@@ -139,7 +139,7 @@ def test_openapi_is_up_to_date():
 
 
 def test_mcp_tools(platform):
-    server = create_mcp_server(platform)
+    server = create_mcp_server(platform, roles={"steward"})
     names = {t.name for t in asyncio.run(server.list_tools())}
     assert names == {"search_knowledge", "get_entity_as_of", "find_path", "graph_rag_answer",
                      "record_outcome", "propose_fact", "list_lessons", "risk_forecast"}
@@ -181,7 +181,7 @@ def test_mcp_registry(monkeypatch):
 def test_compose_structure():
     compose = yaml.safe_load((ROOT / "deploy" / "docker-compose.yml").read_text())
     svc = compose["services"]
-    assert svc["open-webui"]["image"] == "ghcr.io/open-webui/open-webui:main"
+    assert ":main" not in svc["open-webui"]["image"]
     assert "ghcr.io/deeplethe/utopia" in svc["utopia"]["image"]
     assert "1516" in svc["utopia"]["environment"]["UTOPIA_BIND_ADDR"]
     assert "pgvector" in svc["utopia-db"]["image"]

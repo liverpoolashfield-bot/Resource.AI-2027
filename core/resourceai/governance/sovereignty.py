@@ -12,13 +12,14 @@ class SovereigntyPolicy:
     """allowed maps a data region to the set of regions where it may be processed."""
 
     def __init__(self, allowed: dict[str, set[str]] | None = None,
-                 audit: AuditLog | None = None) -> None:
+                 audit: AuditLog | None = None, strict: bool = False) -> None:
         self.allowed = allowed or {}
         self.audit = audit
+        self.strict = strict  # strict: data without a region label is denied
 
     def permits(self, data_region: str | None, target_region: str | None) -> bool:
         if data_region is None:
-            return True
+            return not self.strict
         return target_region is not None and target_region in (
             self.allowed.get(data_region, {data_region}) | {data_region}
         )
